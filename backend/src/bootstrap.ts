@@ -1,6 +1,7 @@
 import { INestApplication, ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
+import { modoDemo } from './auth';
 
 @Catch()
 class JsonErrors implements ExceptionFilter {
@@ -14,9 +15,12 @@ class JsonErrors implements ExceptionFilter {
   }
 }
 export function configure(app:INestApplication) {
+  // Quantidade de proxies à frente da API; define o IP usado no limite de tentativas de login.
+  app.getHttpAdapter().getInstance().set('trust proxy',Number(process.env.PROXIES||1));
   app.use(cookieParser());
   app.setGlobalPrefix('api');
   app.useGlobalFilters(new JsonErrors());
-  const cfg=new DocumentBuilder().setTitle('AdminLab API').setDescription('API REST didática. Autentique-se pelo frontend; rotas de cadastro exigem cookie de sessão. O parâmetro entity aceita clientes, produtos, usuarios ou perfis.').setVersion('1.0').addCookieAuth('adminlab_session').build();
+  if(!modoDemo())return;
+  const cfg=new DocumentBuilder().setTitle('AdminLab API').setDescription('API REST didática. Autentique-se pelo frontend; rotas de cadastro exigem cookie de sessão. O parâmetro entity aceita clientes, produtos, imoveis, usuarios ou perfis.').setVersion('1.0').addCookieAuth('adminlab_session').build();
   SwaggerModule.setup('docs',app,SwaggerModule.createDocument(app,cfg));
 }

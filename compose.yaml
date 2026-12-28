@@ -28,6 +28,8 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:?Defina DB_PASSWORD no arquivo .env}
       DEMO_PASSWORD: ${DEMO_PASSWORD:-demo123}
       COOKIE_SECURE: "false"
+      # Vazio desativa a consulta de imóveis pelo robô de atendimento.
+      ADMINLAB_ROBO_TOKEN: ${ADMINLAB_ROBO_TOKEN:-}
     depends_on:
       banco:
         condition: service_healthy

@@ -1,0 +1,48 @@
+{
+  "saudacao": "Olá! Sou o assistente virtual do AdminLab. Como posso ajudar?",
+  "instrucao": "Responda com o número da opção.",
+  "rodape": "Digite *menu* para ver as opções novamente.",
+  "naoEntendi": "Não entendi. Escolha uma das opções:",
+  "transferencia": "Certo! Vou te passar para um atendente. Aguarde um momento, por favor.",
+  "foraDoHorario": "Nossa equipe está fora do horário de atendimento (segunda a sexta, das 8h às 18h). Sua conversa já está na fila e responderemos assim que voltarmos.",
+  "maxTentativas": 2,
+  "horario": {
+    "fuso": "America/Sao_Paulo",
+    "dias": [1, 2, 3, 4, 5],
+    "inicio": "08:00",
+    "fim": "18:00"
+  },
+  "palavrasParaAtendente": ["atendente", "humano", "pessoa", "reclamacao", "reclamar", "cancelar", "cancelamento", "cobranca", "procon"],
+  "imovel": "*{codigo}* - {nome}\nValor: {preco}\nBairro: {bairro}\n\nO endereço completo é informado pela equipe ao confirmar a visita. Para agendar, responda *visita*.",
+  "imovelNaoEncontrado": "Não encontrei um imóvel disponível com o código {codigo}. Confira e envie de novo, ou digite *atendente*.",
+  "opcoes": [
+    {
+      "titulo": "Valor do imóvel",
+      "palavras": ["valor", "valores", "preco", "precos", "custa", "quanto"],
+      "resposta": "Me envie o código do imóvel (exemplo: AP-101). Se não souber o código, me diga o bairro ou envie o link e um atendente vai te ajudar.",
+      "pedirCodigo": true
+    },
+    {
+      "titulo": "Agendar uma visita",
+      "palavras": ["visita", "visitar", "agendar", "agendamento", "conhecer"],
+      "resposta": "Para agendar a visita, me envie qual é o imóvel e o melhor dia e horário para você. Um atendente vai confirmar por aqui.",
+      "transferir": true
+    },
+    {
+      "titulo": "Endereço do imóvel",
+      "palavras": ["endereco", "localizacao", "onde", "fica"],
+      "resposta": "Me envie o código do imóvel (exemplo: AP-101). Se não souber o código, me diga o bairro ou envie o link e um atendente vai te ajudar.",
+      "pedirCodigo": true
+    },
+    {
+      "titulo": "Horário de atendimento",
+      "palavras": ["horario", "aberto", "abre", "fecha"],
+      "resposta": "Atendemos de segunda a sexta, das 8h às 18h."
+    },
+    {
+      "titulo": "Falar com atendente",
+      "palavras": [],
+      "transferir": true
+    }
+  ]
+}

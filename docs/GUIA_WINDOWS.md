@@ -95,7 +95,7 @@ Abra http://localhost:8080 no navegador.
 | Administrador | admin@adminlab.com | demo123 |
 | Operador | operador@adminlab.com | demo123 |
 
-A senha é a definida em DEMO_PASSWORD. O administrador pode gerenciar todos os cadastros; operador, clientes e produtos. Os novos usuários cadastrados não fazem login; é uma demonstração de CRUD de usuários. Os perfis demo são protegidos.
+A senha é a definida em DEMO_PASSWORD. O administrador pode gerenciar todos os cadastros; operador, clientes, produtos e imóveis. Novos usuários entram no sistema se tiverem uma senha definida no cadastro. Os perfis demo são protegidos.
 
 Em uma segunda aba, abra:
 - http://localhost:8080/docs (Swagger/OpenAPI)

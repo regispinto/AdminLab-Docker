@@ -3,10 +3,12 @@ import { ApiBody, ApiCookieAuth, ApiParam, ApiTags } from '@nestjs/swagger';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService, Db } from './database.service';
 import { AuthRequest, COOKIE, Session, SessionGuard } from './auth';
+import { gerarHash } from './senha';
 
 export const FIELDS = {
   clientes: ['nome','email','telefone','cidade','status'],
   produtos: ['nome','sku','categoria','preco','estoque','status'],
+  imoveis: ['nome','codigo','preco','bairro','endereco','status'],
   usuarios: ['nome','email','perfil','status'],
   perfis: ['nome','descricao','permissoes'],
 } as const;
@@ -20,6 +22,11 @@ function ensureEntity(value: string): Entity {
 }
 function authorize(session: Session,e: Entity) {
   if (!session.permissoes.includes(e)) throw new ForbiddenException('Acesso negado pelo backend.');
+}
+function authorizeWrite(session: Session,e: Entity) {
+  authorize(session,e);
+  // Quem altera usuários ou perfis pode conceder acesso a si mesmo.
+  if ((e==='usuarios'||e==='perfis')&&session.role!=='admin') throw new ForbiddenException('Somente administradores podem alterar usuários e perfis.');
 }
 function guardProtected(e: Entity,id: string) {
   if ((e==='perfis'||e==='usuarios') && protectedIds[e].includes(id)) throw new BadRequestException('Registro demonstrativo protegido.');
@@ -48,16 +55,24 @@ function validate(e: Entity,input:unknown): Record<string,unknown> {
   }
   const validNumber=(x:unknown)=> (typeof x==='number'||(typeof x==='string'&&x.trim()!==''))&&Number.isFinite(Number(x));
   const preco=Number(v.preco),estoque=Number(v.estoque);
-  if(!validNumber(v.preco)||preco<0||preco>9999999999.99||!validNumber(v.estoque)||estoque<0||estoque>2147483647||!Number.isInteger(estoque)) throw new BadRequestException('Preço e estoque devem ser números válidos e não negativos.');
+  const precoValido=validNumber(v.preco)&&preco>=0&&preco<=9999999999.99;
+  if(e==='imoveis') {
+    const codigo=text(v.codigo,12,'código',true).toUpperCase();
+    if(!/^[A-Z]{2,5}-[0-9]{1,6}$/.test(codigo)) throw new BadRequestException('Informe o código no formato AP-101.');
+    if(!precoValido) throw new BadRequestException('Informe um valor válido e não negativo.');
+    return {nome,codigo,preco,bairro:text(v.bairro,120,'bairro',true),endereco:text(v.endereco,200,'endereço'),status};
+  }
+  if(!precoValido||!validNumber(v.estoque)||estoque<0||estoque>2147483647||!Number.isInteger(estoque)) throw new BadRequestException('Preço e estoque devem ser números válidos e não negativos.');
   return {nome,sku:text(v.sku,80,'SKU',true),categoria:text(v.categoria,120,'categoria'),preco,estoque,status};
 }
 function serialize(e:Entity,row:Row) {
-  const {criado_em,...rest}=row;
-  return e==='produtos'?{...rest,preco:Number(rest.preco)}:rest;
+  const {criado_em,senha_hash,...rest}=row;
+  if(e==='usuarios') return {...rest,acesso:Boolean(senha_hash)};
+  return e==='produtos'||e==='imoveis'?{...rest,preco:Number(rest.preco)}:rest;
 }
 function dbError(error:unknown): never {
   const code=(error as {code?:string})?.code;
-  if(code==='23505') throw new ConflictException('Já existe um registro com esse e-mail, SKU ou nome.');
+  if(code==='23505') throw new ConflictException('Já existe um registro com esse e-mail, SKU, código ou nome.');
   if(code==='23503') throw new ConflictException('O perfil não existe ou está associado a usuários.');
   throw error;
 }
@@ -76,9 +91,13 @@ export class RecordsService {
     return serialize(e,r);
   }
   async save(session:Session,entity:string,body:unknown,id?:string) {
-    const e=ensureEntity(entity);authorize(session,e);
+    const e=ensureEntity(entity);authorizeWrite(session,e);
     if(id)guardProtected(e,id);
     const data=validate(e,body);
+    const senha=e==='usuarios'?(body as Record<string,unknown>).senha:undefined;
+    if(senha&&(typeof senha!=='string'||senha.length<10||senha.length>200)) throw new BadRequestException('A senha deve ter de 10 a 200 caracteres.');
+    if(e==='usuarios'&&id===session.id&&(data.perfil!==session.role||data.status!=='Ativo')) throw new BadRequestException('Você não pode desativar nem trocar o perfil da própria conta.');
+    const senhaHash=senha?await gerarHash(senha as string):null;
     const fields=FIELDS[e] as readonly string[];
     const key=id||randomUUID();
     try {
@@ -91,13 +110,19 @@ export class RecordsService {
           : 'INSERT INTO '+e+' (id,'+fields.join(',')+') VALUES ('+values.map((_,i)=>'$'+(i+1)).join(',')+') RETURNING *';
         const row=(await db.query<Row>(query,values)).rows[0];
         if(!row)throw new NotFoundException('Registro não encontrado.');
+        if(senhaHash) {
+          await db.query('UPDATE usuarios SET senha_hash=$2 WHERE id=$1',[key,senhaHash]);
+          await db.query('DELETE FROM sessoes WHERE usuario_id=$1',[key]);
+          row.senha_hash=senhaHash;
+        }
         await db.query('INSERT INTO atividade(action,entity,name) VALUES ($1,$2,$3)',[id?'Editou':'Cadastrou',e,row.nome]);
         return serialize(e,row);
       });
     } catch(error) { dbError(error); }
   }
   async remove(session:Session,entity:string,id:string) {
-    const e=ensureEntity(entity);authorize(session,e);guardProtected(e,id);
+    const e=ensureEntity(entity);authorizeWrite(session,e);guardProtected(e,id);
+    if(e==='usuarios'&&id===session.id) throw new BadRequestException('Você não pode excluir a própria conta.');
     try {
       return await this.db.transaction(async db=>{
         const row=(await db.query<Row>('DELETE FROM '+e+' WHERE id=$1 RETURNING nome',[id])).rows[0];
@@ -118,6 +143,7 @@ export class RecordsService {
 const bodyExamples = {
   cliente:{summary:'Cliente',value:{nome:'Ana Silva',email:'ana@example.com',telefone:'(51) 99999-0100',cidade:'Porto Alegre',status:'Ativo'}},
   produto:{summary:'Produto',value:{nome:'Mouse',sku:'MS-099',categoria:'Acessórios',preco:99.9,estoque:5,status:'Ativo'}},
+  imovel:{summary:'Imóvel',value:{nome:'Apartamento 1 dormitório',codigo:'AP-102',preco:310000,bairro:'Centro',endereco:'Rua Fictícia, 200',status:'Ativo'}},
   usuario:{summary:'Usuário',value:{nome:'Ana Silva',email:'ana@example.com',perfil:'operador',status:'Ativo'}},
   perfil:{summary:'Perfil',value:{nome:'Comercial',descricao:'Acessa clientes',permissoes:['clientes']}}
 };

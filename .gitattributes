@@ -1,0 +1,7 @@
+# Usados dentro de containers Linux; CRLF os quebraria.
+*.sh text eol=lf
+*.rb text eol=lf
+*.yaml text eol=lf
+Caddyfile text eol=lf
+Dockerfile text eol=lf
+.env.example text eol=lf

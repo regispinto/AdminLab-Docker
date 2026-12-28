@@ -1,0 +1,101 @@
+# Usado junto com compose.yaml e compose.atendimento.yaml. Veja docs/PRODUCAO.md.
+name: adminlab-producao
+x-logs: &logs
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+x-chatwoot-env: &chatwoot-env
+  FRONTEND_URL: https://${DOMINIO_ATENDIMENTO:?Defina DOMINIO_ATENDIMENTO no arquivo .env}
+  MAILER_SENDER_EMAIL: ${MAILER_SENDER_EMAIL:-}
+  SMTP_ADDRESS: ${SMTP_ADDRESS:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_AUTHENTICATION: login
+  SMTP_ENABLE_STARTTLS_AUTO: "true"
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    logging: *logs
+    environment:
+      DOMINIO_ADMINLAB: ${DOMINIO_ADMINLAB:?Defina DOMINIO_ADMINLAB no arquivo .env}
+      DOMINIO_ATENDIMENTO: ${DOMINIO_ATENDIMENTO:?Defina DOMINIO_ATENDIMENTO no arquivo .env}
+      EMAIL_CERTIFICADO: ${EMAIL_CERTIFICADO:?Defina EMAIL_CERTIFICADO no arquivo .env}
+    volumes:
+      - ./producao/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_dados:/data
+      - caddy_config:/config
+    ports:
+      - "80:80"
+      - "443:443"
+  backup:
+    build: ./producao/backup
+    restart: unless-stopped
+    logging: *logs
+    environment:
+      TZ: America/Sao_Paulo
+      HORA_BACKUP: ${HORA_BACKUP:-03:00}
+      DIAS_BACKUP: ${DIAS_BACKUP:-14}
+      DB_NAME: ${DB_NAME:-adminlab}
+      DB_USER: ${DB_USER:-adminlab}
+      DB_PASSWORD: ${DB_PASSWORD}
+      CHATWOOT_DB_PASSWORD: ${CHATWOOT_DB_PASSWORD}
+    volumes:
+      - ./backups:/backups
+      - chatwoot_arquivos:/arquivos:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+      chatwoot-preparo:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "find /backups/.ultimo-sucesso -mmin -1560 | grep -q ."]
+      interval: 5m
+      timeout: 5s
+      start_period: 5m
+      start_interval: 5s
+  banco:
+    logging: *logs
+    ports: !reset []
+  backend:
+    logging: *logs
+    ports: !reset []
+    environment:
+      DEMO_PASSWORD: ""
+      COOKIE_SECURE: "true"
+      # Caddy e Nginx
+      PROXIES: 2
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Defina ADMIN_EMAIL no arquivo .env}
+      ADMIN_SENHA: ${ADMIN_SENHA:?Defina ADMIN_SENHA no arquivo .env}
+  frontend:
+    logging: *logs
+    ports: !reset []
+  chatwoot-banco:
+    logging: *logs
+  chatwoot-redis:
+    logging: *logs
+  chatwoot-preparo:
+    logging: *logs
+    environment:
+      <<: *chatwoot-env
+      SITE_TESTE: ""
+  chatwoot:
+    logging: *logs
+    ports: !reset []
+    environment:
+      <<: *chatwoot-env
+  chatwoot-tarefas:
+    logging: *logs
+    environment:
+      <<: *chatwoot-env
+  robo:
+    logging: *logs
+    ports: !reset []
+    environment:
+      ADMINLAB_URL: http://backend:3000
+      CHATWOOT_URL_PUBLICA: https://${DOMINIO_ATENDIMENTO}
+volumes:
+  caddy_dados:
+  caddy_config:

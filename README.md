@@ -69,24 +69,36 @@ AdminLab-Docker/
       app.module.ts        # configuração dos controllers e services
       auth.ts              # login, sessões e guard de autorização
       records.ts           # controller REST, validação e SQL CRUD
+      robo.ts              # consulta de imóveis para o robô
       database.service.ts  # pool de conexões, transações e migrações
     database/
       001_schema.sql       # tabelas relacionais e restrições
       002_demo_data.sql    # dados fictícios
+      003_imoveis.sql      # imóveis e permissões
     test/api.test.cjs      # teste HTTP com PostgreSQL embutido PGlite
   docs/GUIA_WINDOWS.md      # passo a passo e troubleshooting
 ```
 
 ## Funcionalidades
 
-- CRUD real (clientes, produtos, usuários, perfis) com filtragem, busca, ordenação e paginação no frontend.
+- CRUD real (clientes, produtos, imóveis, usuários, perfis) com filtragem, busca, ordenação e paginação no frontend.
 - PostgreSQL com tabelas, índices, restrições de unicidade, vínculo usuário/perfil, migrações e transações.
 - Dashboard atualizado, histórico de operações e monitor HTTP real.
 - Sessão persistida com token aleatório (somente hash no banco) e cookie HttpOnly, SameSite=Strict.
 - A autorização é aplicada no NestJS consultando as permissões do perfil associado à sessão. Os cadastros dos dois usuários e perfis demo são protegidos.
-- Swagger com exemplos de corpo de requisição. O módulo recebe entity = clientes, produtos, usuarios, perfis.
+- Swagger com exemplos de corpo de requisição. O módulo recebe entity = clientes, produtos, imoveis, usuarios, perfis.
 
-**Limitações:** o login é demonstrativo, com dois e-mails reservados e uma senha comum configurada no ambiente. Usuários e perfis criados são registros de cadastro, não novas contas autenticáveis. Sem MFA, redefinição de senha ou configuração HTTPS de produção. O cookie local não utiliza Secure por rodar em HTTP. Dados reais/sensíveis não devem ser cadastrados neste laboratório.
+**Login:** usuários com senha definida em **Usuários** entram com as permissões do seu perfil. Só administradores alteram usuários e perfis. Quando `DEMO_PASSWORD` está definida (padrão local), os dois e-mails demo também entram com essa senha e o Swagger fica disponível.
+
+**Limitações:** sem MFA nem recuperação de senha por e-mail. Não cadastre dados reais no modo demonstração. Para uso real, siga **docs/PRODUCAO.md**.
+
+## Atendimento com robô (opcional)
+
+Chatwoot e um robô de menu que passa a conversa para uma pessoa. Consulte **docs/ATENDIMENTO.md**.
+
+## Produção
+
+HTTPS automático, backup diário e login real em um servidor Linux: **docs/PRODUCAO.md**.
 
 ## Testes automatizados
 

@@ -1,0 +1,114 @@
+name: adminlab-atendimento
+x-chatwoot: &chatwoot
+  image: chatwoot/chatwoot:v4.21.0-ce
+  restart: unless-stopped
+  environment: &chatwoot-env
+    NODE_ENV: production
+    RAILS_ENV: production
+    INSTALLATION_ENV: docker
+    RAILS_LOG_TO_STDOUT: "true"
+    SECRET_KEY_BASE: ${CHATWOOT_SECRET_KEY:?Defina CHATWOOT_SECRET_KEY no arquivo .env}
+    FRONTEND_URL: http://localhost:${CHATWOOT_PORT:-3002}
+    DEFAULT_LOCALE: pt_BR
+    ENABLE_ACCOUNT_SIGNUP: "false"
+    DISABLE_TELEMETRY: "true"
+    # Permite chamar o robô pela rede interna do Docker. Só administradores cadastram URLs.
+    SAFE_FETCH_ALLOW_PRIVATE_NETWORK: "true"
+    POSTGRES_HOST: chatwoot-banco
+    POSTGRES_PORT: 5432
+    POSTGRES_DATABASE: chatwoot
+    POSTGRES_USERNAME: chatwoot
+    POSTGRES_PASSWORD: ${CHATWOOT_DB_PASSWORD:?Defina CHATWOOT_DB_PASSWORD no arquivo .env}
+    REDIS_URL: redis://chatwoot-redis:6379
+    RAILS_MAX_THREADS: 5
+    SIDEKIQ_CONCURRENCY: 5
+  volumes:
+    - chatwoot_arquivos:/app/storage
+services:
+  chatwoot-banco:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: chatwoot
+      POSTGRES_USER: chatwoot
+      POSTGRES_PASSWORD: ${CHATWOOT_DB_PASSWORD:?Defina CHATWOOT_DB_PASSWORD no arquivo .env}
+    volumes:
+      - chatwoot_banco:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U chatwoot -d chatwoot"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  chatwoot-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - chatwoot_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  chatwoot-preparo:
+    <<: *chatwoot
+    restart: "no"
+    environment:
+      <<: *chatwoot-env
+      ADMIN_EMAIL: ${CHATWOOT_ADMIN_EMAIL:-admin@adminlab.com}
+      ADMIN_SENHA: ${CHATWOOT_ADMIN_PASSWORD:?Defina CHATWOOT_ADMIN_PASSWORD no arquivo .env}
+      SITE_TESTE: http://localhost:${ROBO_PORT:-3003}
+      ROBO_TOKEN: ${ROBO_TOKEN:?Defina ROBO_TOKEN no arquivo .env}
+      ROBO_SEGREDO: ${ROBO_SEGREDO:?Defina ROBO_SEGREDO no arquivo .env}
+    command: ["sh", "-c", "bundle exec rails db:chatwoot_prepare && bundle exec rails runner /atendimento/configurar.rb"]
+    volumes:
+      - chatwoot_arquivos:/app/storage
+      - ./atendimento:/atendimento:ro
+    depends_on:
+      chatwoot-banco:
+        condition: service_healthy
+      chatwoot-redis:
+        condition: service_healthy
+  chatwoot:
+    <<: *chatwoot
+    command: ["sh", "-c", "rm -f tmp/pids/server.pid && exec bundle exec rails s -p 3000 -b 0.0.0.0"]
+    depends_on:
+      chatwoot-preparo:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${CHATWOOT_PORT:-3002}:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 60s
+  chatwoot-tarefas:
+    <<: *chatwoot
+    command: ["bundle", "exec", "sidekiq", "-C", "config/sidekiq.yml"]
+    depends_on:
+      chatwoot-preparo:
+        condition: service_completed_successfully
+  robo:
+    build: ./robo
+    restart: unless-stopped
+    environment:
+      CHATWOOT_URL: http://chatwoot:3000
+      ADMINLAB_URL: http://host.docker.internal:${API_PORT:-3001}
+      ADMINLAB_ROBO_TOKEN: ${ADMINLAB_ROBO_TOKEN:?Defina ADMINLAB_ROBO_TOKEN no arquivo .env}
+      CHATWOOT_URL_PUBLICA: http://localhost:${CHATWOOT_PORT:-3002}
+      ROBO_TOKEN: ${ROBO_TOKEN:?Defina ROBO_TOKEN no arquivo .env}
+      ROBO_SEGREDO: ${ROBO_SEGREDO:?Defina ROBO_SEGREDO no arquivo .env}
+    volumes:
+      - ./robo/menu.json:/app/menu.json:ro
+    ports:
+      - "127.0.0.1:${ROBO_PORT:-3003}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+volumes:
+  chatwoot_banco:
+  chatwoot_redis:
+  chatwoot_arquivos:

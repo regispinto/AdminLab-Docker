@@ -1,0 +1,24 @@
+{
+	email {$EMAIL_CERTIFICADO}
+}
+
+(comum) {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+}
+
+{$DOMINIO_ADMINLAB} {
+	import comum
+	header X-Frame-Options DENY
+	# Rota interna do robô, que a acessa pela rede do Docker.
+	respond /api/robo/* 404
+	reverse_proxy frontend:80
+}
+
+{$DOMINIO_ATENDIMENTO} {
+	import comum
+	reverse_proxy chatwoot:3000
+}

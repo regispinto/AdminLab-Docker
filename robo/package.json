@@ -1,0 +1,11 @@
+{
+  "name": "adminlab-robo",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "node --test test/robo.test.ts"
+  }
+}

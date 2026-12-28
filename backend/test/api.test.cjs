@@ -1,4 +1,5 @@
 require('reflect-metadata');
+process.env.DEMO_PASSWORD='demo123';
 const { test }=require('node:test');
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
@@ -8,6 +9,7 @@ const {PGlite}=require('@electric-sql/pglite');
 const {DatabaseService}=require('../dist/database.service');
 const {AuthController,AuthService,SessionGuard}=require('../dist/auth');
 const {RecordsController,RecordsService}=require('../dist/records');
+const {RoboController,RoboGuard}=require('../dist/robo');
 const {configure}=require('../dist/bootstrap');
 
 test('NestJS HTTP + SQL PostgreSQL (PGlite), CRUD e autorização',async()=>{
@@ -15,12 +17,14 @@ test('NestJS HTTP + SQL PostgreSQL (PGlite), CRUD e autorização',async()=>{
   await pg.waitReady;
   await pg.exec(readFileSync('database/001_schema.sql','utf8'));
   await pg.exec(readFileSync('database/002_demo_data.sql','utf8'));
+  await pg.exec(readFileSync('database/003_imoveis.sql','utf8'));
+  await pg.exec(readFileSync('database/004_senhas.sql','utf8'));
   const db={
     query:async(sql,args=[])=>pg.query(sql,args),
     transaction:async work=>pg.transaction(tx=>work({query:async(sql,args=[])=>tx.query(sql,args)})),
   };
   class TestModule {}
-  Module({controllers:[AuthController,RecordsController],providers:[AuthService,RecordsService,SessionGuard,{provide:DatabaseService,useValue:db}]})(TestModule);
+  Module({controllers:[AuthController,RoboController,RecordsController],providers:[RoboGuard,AuthService,RecordsService,SessionGuard,{provide:DatabaseService,useValue:db}]})(TestModule);
   const app=await NestFactory.create(TestModule,{logger:false});
   configure(app);
   await app.listen(0,'127.0.0.1');
@@ -47,12 +51,58 @@ test('NestJS HTTP + SQL PostgreSQL (PGlite), CRUD e autorização',async()=>{
     await req('/produtos/'+p.id,'PUT',{...p,estoque:5});
     assert.equal((await req('/produtos/'+p.id)).estoque,5);
     await req('/produtos','POST',{nome:'Inválido',sku:'INV',preco:-2,estoque:3,status:'Ativo'},400);
+    const imovel={nome:'Imóvel Teste',codigo:'tt-9',preco:1000.5,bairro:'Centro',endereco:'Rua Secreta, 1',status:'Ativo'};
+    const i=await req('/imoveis','POST',imovel,201);
+    assert.deepEqual([i.codigo,i.preco],['TT-9',1000.5]);
+    await req('/imoveis','POST',imovel,409);
+    await req('/imoveis','POST',{...imovel,codigo:'123'},400);
+    await req('/imoveis','POST',{...imovel,codigo:'TT-10',preco:-1},400);
+    const robo=(codigo,token)=>fetch(base+'/api/robo/imoveis/'+codigo,{headers:token?{'x-robo-token':token}:{}});
+    delete process.env.ADMINLAB_ROBO_TOKEN;
+    assert.equal((await robo('TT-9','')).status,401);
+    process.env.ADMINLAB_ROBO_TOKEN='segredo';
+    assert.equal((await robo('TT-9')).status,401);
+    assert.equal((await robo('TT-9','errado')).status,401);
+    assert.deepEqual(await (await robo('tt-9','segredo')).json(),{codigo:'TT-9',nome:'Imóvel Teste',preco:1000.5,bairro:'Centro'});
+    await req('/imoveis/'+i.id,'PUT',{...i,status:'Inativo'});
+    assert.equal((await robo('TT-9','segredo')).status,404);
+    await req('/imoveis/'+i.id,'DELETE');
     const perfil=await req('/perfis','POST',{nome:'Comercial',descricao:'Teste',permissoes:['clientes']},201);
     const u=await req('/usuarios','POST',{nome:'Novo usuário',email:'novo@example.com',perfil:perfil.id,status:'Ativo'},201);
     await req('/usuarios/'+u.id,'PUT',{...u,nome:'Novo atualizado'});
     await req('/perfis/'+perfil.id,'PUT',{...perfil,descricao:'Atualizado'});
     await req('/perfis/'+perfil.id,'DELETE',undefined,409);
     await req('/perfis/admin','DELETE',undefined,400);
+    const senha='senha-bem-longa';
+    await req('/usuarios/'+u.id,'PUT',{...u,senha:'curta'},400);
+    const comSenha=await req('/usuarios/'+u.id,'PUT',{...u,senha});
+    assert.deepEqual([comSenha.acesso,comSenha.senha,comSenha.senha_hash],[true,undefined,undefined]);
+    assert.ok(!JSON.stringify(await req('/usuarios')).includes('senha_hash'));
+    assert.ok(!JSON.stringify(await req('/dashboard')).includes('senha_hash'));
+    const cookieAdmin=cookie;
+    const real=await req('/login','POST',{email:'NOVO@example.com',senha});
+    assert.deepEqual([real.perfil,real.permissoes],['Comercial',['clientes']]);
+    await req('/clientes');await req('/produtos','GET',undefined,403);
+    const cookieNovo=cookie;cookie=cookieAdmin;
+    await req('/perfis/'+perfil.id,'PUT',{...perfil,permissoes:['clientes','usuarios','perfis']});
+    cookie=cookieNovo;
+    await req('/usuarios');
+    await req('/usuarios/'+u.id,'PUT',{...u,perfil:'admin'},403);
+    await req('/perfis/'+perfil.id,'PUT',{...perfil,permissoes:['clientes','produtos']},403);
+    cookie=cookieAdmin;
+    await req('/usuarios/'+u.id,'PUT',{...u,perfil:'admin',senha:'outra-senha-longa'});
+    cookie=cookieNovo;await req('/clientes','GET',undefined,401);
+    await req('/login','POST',{email:u.email,senha},401);
+    await req('/login','POST',{email:u.email,senha:'outra-senha-longa'});
+    await req('/usuarios/'+u.id,'DELETE',undefined,400);
+    await req('/usuarios/'+u.id,'PUT',{...u,perfil:'admin',status:'Inativo'},400);
+    cookie=cookieAdmin;
+    process.env.DEMO_PASSWORD='';
+    await req('/login','POST',{email:'operador@adminlab.com',senha:''},401);
+    await req('/login','POST',{email:'operador@adminlab.com',senha:'demo123'},401);
+    process.env.DEMO_PASSWORD='demo123';
+    for(let n=0;n<5;n++)await req('/login','POST',{email:'x@example.com',senha:'errada'},401);
+    await req('/login','POST',{email:'x@example.com',senha:'errada'},429);
     await req('/usuarios/'+u.id,'DELETE');await req('/perfis/'+perfil.id,'DELETE');
     await req('/produtos/'+p.id,'DELETE');await req('/clientes/'+c.id,'DELETE');
     await req('/clientes/'+c.id,'GET',undefined,404);
@@ -62,7 +112,7 @@ test('NestJS HTTP + SQL PostgreSQL (PGlite), CRUD e autorização',async()=>{
     await req('/usuarios','GET',undefined,403);
     await req('/perfis','GET',undefined,403);
     const dash=await req('/dashboard');assert.equal(dash.data.usuarios,undefined);
-    await req('/clientes');await req('/logout','POST');
+    await req('/clientes');await req('/imoveis');await req('/logout','POST');
     assert.ok((await fetch(base+'/docs-json')).ok);
   } finally{await app.close();await pg.close()}
 });
